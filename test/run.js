@@ -43,6 +43,7 @@ const TESTS = [
   { layer: 'unit', file: 'unit-autogen.js', desc: '网页转书源嗅探（搜索表单/模板/列表容器/条目规则/全链路/正文红线，假站点离线跑）' },
   { layer: 'unit', file: 'unit-updater.js', desc: '书架检查更新（目录比对/纯追加落盘/变动不覆盖/失败只记错/汇总）' },
   { layer: 'unit', file: 'unit-queue.js', desc: '下载队列（入队即返回/同书去重/串行/进度轮询/取消/暂停继续/重启中断恢复）' },
+  { layer: 'unit', file: 'unit-download-dir.js', desc: '默认下载目录设置（持久化/导出落点/outDir优先/恢复默认/路径校验）' },
 
   { layer: 'net', file: 'smoke-http.js', desc: 'HTTP 抓取 4 站点 + cookie 往返' },
   { layer: 'net', file: 'probe-reject.js', desc: '可读性探测拒绝路径（6 个坏书源）', timeout: 240000 },

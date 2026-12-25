@@ -279,6 +279,10 @@ function registerIpc() {
   handle('export:shelf', (a, opts) => a.exportShelf(opts || {}));
   handle('export:defaults', () => App.exportDefaults());
 
+  /* 设置（默认下载目录等） */
+  handle('settings:getDownloadDir', (a) => a.getDownloadDir());
+  handle('settings:setDownloadDir', (a, dir) => a.setDownloadDir(dir));
+
   /* 备份 / 恢复（书源页、书架页共用） */
   handle('backup:create', (a, opts) => a.createBackup(opts || {}));
   handle('backup:inspect', (a, text) => a.inspectBackup(text));
@@ -310,10 +314,21 @@ function registerIpc() {
     return { canceled: false, path: r.filePath };
   });
 
-  handle('dialog:pickDir', async () => {
-    const r = await dialog.showOpenDialog(win, { title: '选择导出目录', properties: ['openDirectory', 'createDirectory'] });
+  handle('dialog:pickDir', async (_a, opts = {}) => {
+    const r = await dialog.showOpenDialog(win, {
+      title: opts.title || '选择导出目录',
+      defaultPath: opts.defaultPath || undefined,
+      properties: ['openDirectory', 'createDirectory'],
+    });
     if (r.canceled || !r.filePaths.length) return { canceled: true };
     return { canceled: false, dir: r.filePaths[0] };
+  });
+
+  handle('shell:openDir', async (_a, p) => {
+    const dir = String(p || '').trim();
+    if (!dir) return { ok: false, error: '目录为空' };
+    const err = await shell.openPath(dir);
+    return { ok: !err, error: err || undefined };
   });
 
   handle('shell:showItem', (_a, p) => {

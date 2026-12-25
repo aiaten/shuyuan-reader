@@ -262,10 +262,15 @@
     exportShelf: function (opts) { return invoke('export:shelf', [opts]); },
     exportDefaults: function () { return invoke('export:defaults'); },
 
+    /* 设置 */
+    getDownloadDir: function () { return invoke('settings:getDownloadDir', []); },
+    setDownloadDir: function (dir) { return invoke('settings:setDownloadDir', [dir]); },
+
     /* 系统 */
     pickFiles: pickFiles,
     saveFile: function (name, content) { return invoke('dialog:saveFile', [name, content]); },
     pickDir: pickDir,
+    openDir: function () { return Promise.resolve({ ok: false, skipped: true }); },
     showInFolder: function (p) { return invoke('shell:showItem', [p]); },
     openExternal: function (url) { return openExternal(url); },
 

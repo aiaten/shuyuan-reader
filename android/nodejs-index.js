@@ -76,9 +76,16 @@ function getStore() {
   return store;
 }
 
-/** 导出目录：安卓没有「选目录」对话框，统一落到 <数据目录>/export */
-function exportDir() {
-  const dir = path.join(dataDir, 'export');
+/** 导出目录：优先用用户配置的默认下载目录，未配置时落到 <数据目录>/export */
+function exportDir(a) {
+  let dir = path.join(dataDir, 'export');
+  if (a && typeof a.getDownloadDir === 'function') {
+    try {
+      dir = a.getDownloadDir().dir || dir;
+    } catch (_) {
+      /* 回落默认 */
+    }
+  }
   try {
     fs.mkdirSync(dir, { recursive: true });
   } catch (_) {
@@ -93,7 +100,7 @@ const HANDLERS = {
   'app:info': (a) => a.info(),
 
   /* 安卓没有系统对话框：界面侧拿这个目录当「导出目录」显示 */
-  'app:paths': () => ({ dataDir, exportDir: exportDir() }),
+  'app:paths': (a) => ({ dataDir, exportDir: exportDir(a) }),
 
   'online:list': (a, opts) => a.onlineList(opts || {}),
   'online:get': (a, id) => a.onlineDownload(id),
@@ -150,18 +157,23 @@ const HANDLERS = {
   'shelf:checkUpdates': (a, opts) => a.checkUpdates(opts || {}),
   'shelf:checkBook': (a, id, opts) => a.checkBook(id, opts || {}),
 
-  'export:book': (a, id, opts) => a.exportBook(id, Object.assign({ outDir: exportDir() }, opts || {})),
-  'export:shelf': (a, opts) => a.exportShelf(Object.assign({ outDir: exportDir() }, opts || {})),
+  'export:book': (a, id, opts) => a.exportBook(id, Object.assign({ outDir: exportDir(a) }, opts || {})),
+  'export:shelf': (a, opts) => a.exportShelf(Object.assign({ outDir: exportDir(a) }, opts || {})),
   'export:defaults': () => App.exportDefaults(),
 
+  'settings:getDownloadDir': (a) => a.getDownloadDir(),
+  'settings:setDownloadDir': (a, dir) => a.setDownloadDir(dir),
+
   /* 安卓没有系统文件对话框：读文件走界面里的 <input type=file>，
-     写文件统一落到 <数据目录>/export。 */
-  'dialog:saveFile': (_a, name, content) => {
+     写文件统一落到 <数据目录>/export（或用户设置的下载目录）。 */
+  'dialog:saveFile': (a, name, content) => {
     const safe = String(name || 'sources.json').replace(/[\\/:*?"<>|]/g, '_');
-    const p = path.join(exportDir(), safe);
+    const p = path.join(exportDir(a), safe);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, String(content == null ? '' : content), 'utf8');
     return { canceled: false, path: p };
   },
+  'shell:openDir': () => ({ ok: false, skipped: true }),
   'shell:showItem': () => ({ done: true }),
   'shell:openExternal': () => ({ done: true }),
 

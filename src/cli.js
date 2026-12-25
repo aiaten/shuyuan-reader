@@ -131,6 +131,7 @@ const HELP = `书源阅读器 CLI
 导出 TXT
   export <bookId|--all> [--layout single|chapter|volume] [--encoding utf-8|gbk]
                         [--out 目录] [--no-toc] [--no-header] [--lf] [--bom]
+  download-dir [目录] [--default]                  查看/设置默认下载（导出）目录，--default 恢复默认
 
 备份 / 恢复（书源 + 订阅源 + 书架/进度/目录，不含正文）
   backup [--out 文件.json] [--sources-only] [--no-toc] [--no-progress]
@@ -151,8 +152,31 @@ const HELP = `书源阅读器 CLI
 async function cmdInfo(app) {
   const i = app.info();
   console.log('数据目录: ' + i.dataDir);
+  console.log('下载目录: ' + (i.downloadDir || ''));
   console.log(`书源    : 共 ${i.sources.total} 个，已探测 ${i.sources.probed}，通过 ${i.sources.passed}`);
   console.log(`书架    : 共 ${i.books} 本，已下载 ${i.chapters} 章`);
+}
+
+/**
+ * 默认下载目录：download-dir [目录] [--default]
+ * 不带参数时只查看；给了目录则持久化到 <数据目录>/settings.json，CLI 与 GUI 共用。
+ */
+async function cmdDownloadDir(app, { pos, flags }) {
+  if (flags.default || pos[0] === 'default') {
+    const r = app.setDownloadDir(null);
+    console.log(`已恢复默认下载目录：${r.dir}`);
+    return;
+  }
+  if (!pos[0]) {
+    const r = app.getDownloadDir();
+    console.log(`当前下载目录：${r.dir}${r.custom ? '（自定义）' : '（默认）'}`);
+    console.log(`默认目录    ：${r.defaultDir}`);
+    console.log('用法：download-dir <目录> 修改；download-dir --default 恢复默认');
+    return;
+  }
+  const target = path.resolve(pos[0]);
+  const r = app.setDownloadDir(target);
+  console.log(`已设置默认下载目录：${r.dir}`);
 }
 
 /**
@@ -591,7 +615,7 @@ async function cmdRead(app, { pos, flags }) {
 }
 
 async function cmdExport(app, { pos, flags }) {
-  const what = pos[0];
+  const what = pos[0] || (flags.all ? '--all' : '');
   if (!what) throw new Error('用法: export <bookId|--all> [--layout ...] [--encoding ...]');
   const opts = {
     layout: flags.layout || 'single',
@@ -603,7 +627,7 @@ async function cmdExport(app, { pos, flags }) {
     outDir: flags.out ? path.resolve(flags.out) : undefined,
   };
   if (flags.all || what === '--all') {
-    const rs = app.exportShelf(opts);
+    const rs = await app.exportShelf(opts);
     for (const r of rs) {
       if (!r.ok) {
         console.log(`✗ ${r.name} — ${r.error}`);
@@ -699,6 +723,9 @@ async function main() {
       break;
     case 'export':
       await cmdExport(app, { pos, flags });
+      break;
+    case 'download-dir':
+      await cmdDownloadDir(app, { pos, flags });
       break;
     case 'backup':
       await cmdBackup(app, { pos, flags });

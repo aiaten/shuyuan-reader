@@ -19,6 +19,7 @@ const { Downloader } = require('./store/downloader');
 const { DownloadQueue } = require('./store/download-queue');
 const { checkShelfUpdates, checkBook: checkBookUpdate } = require('./store/updater');
 const { exportTxt, exportLibrary, normalizeOptions, DEFAULTS } = require('./export/txt');
+const { SettingsStore } = require('./store/settings');
 const backup = require('./backup');
 
 /** 数据根目录：环境变量 SHUYUAN_DATA > <项目根>/data */
@@ -44,6 +45,7 @@ class App {
     this.library = new Library(this.dataDir);
     this.sources = new SourceStore(this.dataDir);
     this.rss = new RssStore(this.dataDir);
+    this.settings = new SettingsStore(this.dataDir);
     this.downloader = new Downloader({
       library: this.library,
       sourceStore: this.sources,
@@ -1274,6 +1276,16 @@ class App {
 
   /* ==================== TXT 导出 ==================== */
 
+  /** 默认下载（导出 TXT）目录信息：{ dir, defaultDir, custom } */
+  getDownloadDir() {
+    return this.settings.downloadDirInfo();
+  }
+
+  /** 设置默认下载目录；dir 为空 / null / 'default' 时恢复默认。返回最新 getDownloadDir() */
+  setDownloadDir(dir) {
+    return this.settings.setDownloadDir(dir);
+  }
+
   /**
    * 导出单本书为 TXT。
    * @param {string} bookId
@@ -1283,7 +1295,7 @@ class App {
     const book = this.library.get(bookId);
     if (!book) throw new Error(`书架里没有这本书：${bookId}`);
     const toc = this.library.toc(bookId);
-    const outDir = opts.outDir || path.join(this.dataDir, 'export');
+    const outDir = opts.outDir || this.settings.downloadDir();
     const res = exportTxt({
       book,
       toc,
@@ -1296,7 +1308,7 @@ class App {
 
   /** 批量导出整个书架 */
   exportShelf(opts = {}) {
-    const outDir = opts.outDir || path.join(this.dataDir, 'export');
+    const outDir = opts.outDir || this.settings.downloadDir();
     return exportLibrary(this.library, outDir, opts, {
       onlyBookIds: opts.bookIds,
     });
@@ -1348,6 +1360,7 @@ class App {
     const chapters = books.reduce((n, b) => n + (b.downloadedCount || 0), 0);
     return {
       dataDir: this.dataDir,
+      downloadDir: this.settings.downloadDir(),
       sources: s,
       books: books.length,
       chapters,

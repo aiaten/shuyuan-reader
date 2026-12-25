@@ -1143,18 +1143,21 @@ function setSwitchTip(msg) {
   if (tip) tip.textContent = msg;
 }
 
-$('#btnExportShelf').onclick = async () => {
-  if (!shelfCache.length) return toast('书架是空的', 'err');
-  const dir = await window.api.pickDir();
-  if (dir.canceled) return;
-  const rs = await run('导出全部书籍…', () => window.api.exportShelf({ outDir: dir.dir, layout: 'single', encoding: 'utf-8' }));
+/** 导出整个书架到指定目录（outDir 为空则走引擎的默认下载目录） */
+async function exportShelfTo(outDir) {
+  let shownDir = outDir || '';
+  if (!shownDir && window.api.getDownloadDir) {
+    const d = await window.api.getDownloadDir();
+    if (d) shownDir = d.dir;
+  }
+  const rs = await run('导出全部书籍…', () => window.api.exportShelf({ outDir: outDir || undefined, layout: 'single', encoding: 'utf-8' }));
   if (!rs) return;
   const ok = rs.filter((r) => r.ok).length;
   toast(`导出完成：${ok}/${rs.length} 本成功`, 'ok');
   modal({
     title: '导出结果',
     body:
-      `<p>输出目录：${esc(dir.dir)}</p><div class="card-sub">` +
+      `<p>输出目录：${esc(shownDir)}</p><div class="card-sub">` +
       rs
         .map((r) =>
           r.ok
@@ -1163,9 +1166,96 @@ $('#btnExportShelf').onclick = async () => {
         )
         .join('<br/>') +
       '</div>',
-    buttons: [{ text: '好', class: 'primary', onClick: closeModal }],
+    buttons: [
+      { text: '好', onClick: closeModal },
+      { text: '打开导出目录', onClick: () => openDirectory(shownDir) },
+      { text: '导出到其他目录…', class: 'primary', onClick: async () => {
+        const picked = await window.api.pickDir({ title: '选择导出目录' });
+        if (!picked.canceled) exportShelfTo(picked.dir);
+      } },
+    ],
   });
+}
+
+$('#btnExportShelf').onclick = async () => {
+  if (!shelfCache.length) return toast('书架是空的', 'err');
+  exportShelfTo('');
 };
+
+/** 打开目录（桌面用 shell.openPath；安卓无系统目录查看器时静默跳过） */
+function openDirectory(dir) {
+  if (!dir) return;
+  if (window.api.openDir) {
+    window.api.openDir(dir).then((r) => {
+      if (r && r.error) toast('打开目录失败：' + r.error, 'err');
+    });
+  } else {
+    window.api.openExternal('file:///' + String(dir).replace(/\\/g, '/'));
+  }
+}
+
+/** 「下载目录」设置弹窗：查看/更改默认下载（导出 TXT）目录，可恢复默认 */
+async function downloadDirDialog() {
+  const info = window.api.getDownloadDir ? await run(null, () => window.api.getDownloadDir()) : null;
+  const curDir = info ? info.dir : '';
+  const defaultDir = info ? info.defaultDir : '';
+  const isAndroid = !!(window.api.browser && window.api.browser.hasWebview === false);
+  modal({
+    title: '默认下载目录',
+    body: `
+      <div class="kv">
+        <dt>当前目录</dt><dd id="ddCurrent">${esc(curDir)}</dd>
+        <dt>系统默认</dt><dd class="card-sub">${esc(defaultDir)}</dd>
+        <dt>状态</dt><dd>${info && info.custom ? '已自定义（点「恢复默认」可回到系统默认目录）' : '使用默认目录'}</dd>
+      </div>
+      ${
+        isAndroid
+          ? `<p class="hint">安卓没有目录选择窗口，可直接输入绝对路径：</p>
+             <input class="input" id="ddInput" style="width:100%;box-sizing:border-box" value="${esc(curDir)}" />`
+          : '<p class="hint">下载的 TXT（导出单本「默认目录」与书架「导出全部为 TXT」）会保存在这里；导出时仍可临时另选目录，不会改变此默认设置。</p>'
+      }`,
+    buttons: [
+      { text: '关闭', onClick: closeModal },
+      {
+        text: '恢复默认',
+        onClick: async () => {
+          if (!window.api.setDownloadDir) return toast('当前版本不支持设置下载目录', 'err');
+          const r = await run('恢复默认目录…', () => window.api.setDownloadDir(null));
+          if (!r) return;
+          toast('已恢复默认下载目录', 'ok');
+          downloadDirDialog();
+        },
+      },
+      isAndroid
+        ? {
+            text: '保存',
+            class: 'primary',
+            onClick: async () => {
+              const val = ($('#ddInput') && $('#ddInput').value || '').trim();
+              if (!val) return toast('请输入目录路径', 'err');
+              const r = await run('保存下载目录…', () => window.api.setDownloadDir(val));
+              if (!r) return;
+              toast('下载目录已更新：' + r.dir, 'ok');
+              closeModal();
+            },
+          }
+        : {
+            text: '更改目录…',
+            class: 'primary',
+            onClick: async () => {
+              const picked = await window.api.pickDir({ title: '选择默认下载目录', defaultPath: curDir });
+              if (picked.canceled) return;
+              const r = await run('保存下载目录…', () => window.api.setDownloadDir(picked.dir));
+              if (!r) return;
+              toast('默认下载目录已改为：' + r.dir, 'ok');
+              downloadDirDialog();
+            },
+          },
+    ],
+  });
+}
+
+$('#btnDownloadDir').onclick = downloadDirDialog;
 
 /* ==================== 备份 / 恢复（书架页与书源页共用） ====================
  * 备份范围：
@@ -1334,6 +1424,7 @@ function exportDialog(book) {
             <option value="crlf">CRLF（Windows）</option>
             <option value="lf">LF（Unix）</option>
           </select></dd>
+        <dt>下载目录</dt><dd><span id="exDlDir">加载中…</span></dd>
         <dt>选项</dt><dd>
           <label class="check"><input type="checkbox" id="exToc" checked/> 包含目录</label>
           <label class="check"><input type="checkbox" id="exHeader" checked/> 包含书籍信息</label>
@@ -1341,10 +1432,21 @@ function exportDialog(book) {
       </div>`,
     buttons: [
       { text: '取消', onClick: closeModal },
-      { text: '选择目录', onClick: () => doExportBook(book.id, true) },
-      { text: '默认目录导出', class: 'primary', onClick: () => doExportBook(book.id, false) },
+      { text: '另选目录…', onClick: () => doExportBook(book.id, true) },
+      { text: '导出到下载目录', class: 'primary', onClick: () => doExportBook(book.id, false) },
     ],
   });
+  const refreshExDir = async () => {
+    const el = $('#exDlDir');
+    if (!el) return;
+    if (!window.api.getDownloadDir) {
+      el.textContent = '默认目录（可在书架工具栏「下载目录」按钮修改）';
+      return;
+    }
+    const d = await window.api.getDownloadDir();
+    if (d) el.textContent = d.dir + (d.custom ? '（自定义）' : '');
+  };
+  refreshExDir();
 }
 
 async function doExportBook(bookId, askDir) {
@@ -2599,6 +2701,7 @@ $('#btnInfo').onclick = async () => {
     body: `
       <dl class="kv">
         <dt>数据目录</dt><dd>${esc(i.dataDir)}</dd>
+        <dt>下载目录</dt><dd>${esc(i.downloadDir || '')} <button type="button" class="btn ghost" id="btnInfoDlDir">更改…</button></dd>
         <dt>书源</dt><dd>共 ${i.sources.total} 个，已探测 ${i.sources.probed}，通过 ${i.sources.passed}</dd>
         <dt>书架</dt><dd>共 ${i.books} 本</dd>
         <dt>已下载</dt><dd>${i.chapters} 章</dd>
@@ -2611,9 +2714,16 @@ $('#btnInfo').onclick = async () => {
       </p>`,
     buttons: [
       { text: '关闭', onClick: closeModal },
-      { text: '打开数据目录', class: 'primary', onClick: () => window.api.openExternal('file:///' + i.dataDir.replace(/\\/g, '/')) },
+      { text: '打开数据目录', class: 'primary', onClick: () => openDirectory(i.dataDir) },
     ],
   });
+  const infoBtn = $('#btnInfoDlDir');
+  if (infoBtn) {
+    infoBtn.onclick = async () => {
+      closeModal();
+      await downloadDirDialog();
+    };
+  }
 };
 
 /* ==================== 主题切换入口 ==================== */
