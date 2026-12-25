@@ -184,6 +184,8 @@ class DownloadQueue {
       from,
       to,
       force,
+      autoExport: opts.autoExport !== undefined ? !!opts.autoExport : true,
+      exportInfo: null,
       // 区间总章数；进度分母按未下载的章数在启动时再校正（见 _run）
       total: to - from + 1,
       done: 0,
@@ -457,6 +459,15 @@ class DownloadQueue {
     }
   }
 
+  /** 记录一次下载完成后的导出结果，并持久化 + 广播快照给界面 */
+  setExportInfo(jobId, info) {
+    const j = this.jobs.find((x) => x.id === jobId);
+    if (!j) return;
+    j.exportInfo = info || null;
+    this._persist();
+    this._emit(j);
+  }
+
   /** 快照：只把界面要用的字段送出去，避免把 cancelRequested 之类的内部标记泄漏成契约 */
   _snapshot(job) {
     return {
@@ -474,6 +485,8 @@ class DownloadQueue {
       processed: job.processed,
       percent: job.percent,
       force: !!job.force,
+      autoExport: !!job.autoExport,
+      exportInfo: job.exportInfo || null,
       status: job.status,
       error: job.error || '',
       failedIndexes: (job.failedIndexes || []).slice(0, 50),

@@ -123,6 +123,73 @@ async function main() {
   const rel = path.relative(process.cwd(), customDir);
   eq('相对路径 resolve 为绝对路径', new App({ dataDir: tmpDir('rel') }).setDownloadDir(rel).dir, path.resolve(rel));
 
+  /* ---------- 8. 下载完成自动导出到下载目录 ---------- */
+  {
+    const aeData = tmpDir('ae-data');
+    const aeTarget = tmpDir('ae-target');
+    const appAe = new App({ dataDir: aeData });
+    appAe.setDownloadDir(aeTarget);
+    eq('自动导出默认开启', appAe.getDownloadDir().autoExport, true);
+    appAe.setAutoExport(false);
+    eq('关闭自动导出已持久化', new App({ dataDir: aeData }).getDownloadDir().autoExport, false);
+    appAe.setAutoExport(true);
+
+    const { id } = appAe.library.add({ sourceKey: 's', bookUrl: 'https://example.com/ae', name: '自动导出书', author: '测试' });
+
+    // 透传检查（stub enqueue 与书源查找，避免真实下载）
+    const origEnqueue = appAe.downloads.enqueue.bind(appAe.downloads);
+    const origGetSrc = appAe.sources.get.bind(appAe.sources);
+    appAe.sources.get = () => ({ bookSourceUrl: 'https://example.com', bookSourceName: 's' });
+    let captured = null;
+    appAe.downloads.enqueue = (o) => ((captured = o), { id: 'stub' });
+    appAe.enqueueDownload(id, {});
+    eq('未指定 autoExport 时取全局默认', captured.autoExport, true);
+    appAe.enqueueDownload(id, { autoExport: false });
+    eq('显式 autoExport=false 优先', captured.autoExport, false);
+    appAe.downloads.enqueue = origEnqueue;
+    appAe.sources.get = origGetSrc;
+    appAe.library.saveToc(id, [{ name: '第一章', url: 'u1' }, { name: '第二章', url: 'u2' }]);
+    appAe.library.saveChapter(id, 0, '自动导出正文甲');
+    appAe.library.saveChapter(id, 1, '自动导出正文乙');
+
+    let exportedEvents = 0;
+    const origSetInfo = appAe.downloads.setExportInfo.bind(appAe.downloads);
+    appAe.downloads.setExportInfo = (jobId, info) => {
+      exportedEvents += 1;
+      return origSetInfo(jobId, info);
+    };
+    appAe.downloads.jobs.push({ id: 'job-auto-1', bookId: id, bookName: '自动导出书', status: 'done', finishedAt: 111, autoExport: true, exportInfo: null });
+    // 与 DownloadQueue._emit 一致的真实信封格式（防裸快照与信封结构不一致漏检）
+    const wrap = (jobSnap) => ({ type: 'job', job: jobSnap, summary: appAe.downloads.summary() });
+    const ev = wrap({ id: 'job-auto-1', bookId: id, status: 'done', finishedAt: 111, autoExport: true, exportInfo: null });
+    appAe._onQueueChange(ev);
+    await new Promise((r) => setTimeout(r, 200));
+    eq('任务完成后触发一次导出回写', exportedEvents, 1);
+    const exportedTxt = fs.readdirSync(aeTarget).filter((f) => f.endsWith('.txt'));
+    ok('下载目录生成了整本 TXT', exportedTxt.length === 1 && exportedTxt[0].includes('自动导出书'));
+    if (exportedTxt.length) {
+      const content = fs.readFileSync(path.join(aeTarget, exportedTxt[0]), 'utf8');
+      ok('导出 TXT 含已下载章节正文', content.includes('自动导出正文甲') && content.includes('自动导出正文乙'));
+    }
+
+    // 同一任务重复回调不应再次导出
+    appAe._onQueueChange(ev);
+    await new Promise((r) => setTimeout(r, 100));
+    eq('同一任务不会重复导出', exportedEvents, 1);
+
+    // autoExport=false 的任务完成后不自动导出
+    appAe._onQueueChange(wrap({ id: 'job-auto-2', bookId: id, status: 'done', finishedAt: 222, autoExport: false, exportInfo: null }));
+    await new Promise((r) => setTimeout(r, 100));
+    eq('autoExport=false 不自动导出', exportedEvents, 1);
+    eq('测试任务 exportInfo 已挂到快照', (appAe.downloads.list().find((j) => j.id === 'job-auto-1') || {}).exportInfo.dir, aeTarget);
+
+    for (const d of [aeData, aeTarget]) {
+      try {
+        fs.rmSync(d, { recursive: true, force: true });
+      } catch (_) {}
+    }
+  }
+
   /* ---------- 收尾 ---------- */
   for (const d of [dataDir, customDir, adhocDir]) {
     try {

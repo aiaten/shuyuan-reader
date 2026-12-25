@@ -498,9 +498,19 @@ function renderDownloads() {
           ${j.failedIndexes && j.failedIndexes.length
             ? `<div class="dl-meta">失败章节：${esc(j.failedIndexes.slice(0, 12).map((i) => i + 1).join(', '))}${j.failedIndexes.length > 12 ? ' …' : ''}（重新点下载会续传）</div>`
             : ''}
+          ${j.exportInfo && !j.exportInfo.error
+            ? `<div class="dl-meta">已导出到：<b>${esc(j.exportInfo.dir)}</b>（${j.exportInfo.chapters || 0} 章）</div>`
+            : ''}
+          ${j.exportInfo && j.exportInfo.error
+            ? `<div class="dl-meta"><span class="dl-err">自动导出失败：${esc(j.exportInfo.error)}（可点右侧「导出」重试）</span></div>`
+            : ''}
         </div>
-        <div class="dl-actions">
+        <div class="dl-actions" style="flex-wrap:wrap">
           <button class="btn tiny" data-dlact="read" ${j.status === 'done' ? '' : 'disabled'}>阅读</button>
+          <button class="btn tiny" data-dlact="export" ${j.status === 'done' ? '' : 'disabled'}>导出</button>
+          ${j.exportInfo && j.exportInfo.dir
+            ? `<button class="btn tiny" data-dlact="opendir" data-dir="${esc(j.exportInfo.dir)}">打开目录</button>`
+            : ''}
           <button class="btn tiny ghost" data-dlact="cancel" ${canCancel ? (running ? "" : "disabled") : "disabled"} title="停止并放弃这次任务（已下载的章节保留）">${running ? "停止" : "取消"}</button>
           <button class="btn tiny ghost" data-dlact="pause" ${j.status === "running" && !j.canceling && !j.pausing ? "" : "disabled"} title="停下但保留任务（本章跑完就收手），之后可以继续">暂停</button>
           <button class="btn tiny ghost" data-dlact="resume" ${canCancel ? "disabled" : ""} title="接着下剩下的章节（已下载的会自动跳过）">继续</button>
@@ -520,6 +530,15 @@ function renderDownloads() {
     const act = btn.dataset.dlact;
     if (act === 'read') {
       openReader(bookId);
+    } else if (act === 'opendir') {
+      if (window.api.openDir) window.api.openDir(btn.dataset.dir);
+    } else if (act === 'export') {
+      const book = (shelfCache || []).find((b) => b.id === bookId);
+      if (book) exportDialog(book);
+      else {
+        const r = await run('导出中…', () => window.api.exportBook(bookId, { layout: 'single', encoding: 'utf-8' }));
+        if (r) toast(`已导出到下载目录（${r.chapters} 章）`, 'ok');
+      }
     } else if (act === 'cancel') {
       const r = await run('正在停止…', () => window.api.cancelDownload(jobId));
       if (r) toast(r.status === 'canceled' ? '任务已取消' : '已请求停止，本章跑完就收手', 'ok');
@@ -1212,7 +1231,9 @@ async function downloadDirDialog() {
         isAndroid
           ? `<p class="hint">安卓没有目录选择窗口，可直接输入绝对路径：</p>
              <input class="input" id="ddInput" style="width:100%;box-sizing:border-box" value="${esc(curDir)}" />`
-          : '<p class="hint">下载的 TXT（导出单本「默认目录」与书架「导出全部为 TXT」）会保存在这里；导出时仍可临时另选目录，不会改变此默认设置。</p>'
+          : `<p class="hint">这里设置的是下载目录：开启「自动导出」后，点「下载」完成后会自动把整本 TXT 写到这里；单本/批量导出未另选目录时也写到这里。</p>
+             <label class="check" style="display:block;margin:10px 0 4px"><input type="checkbox" id="ddAutoExport" ${info && info.autoExport === false ? '' : 'checked'}/> 下载完成后自动导出整本 TXT 到下载目录</label>
+             <p class="card-sub" style="margin:4px 0 0">说明：阅读用的分章缓存仍存放在数据目录 books/ 下，不影响缓存和书架管理。</p>`
       }`,
     buttons: [
       { text: '关闭', onClick: closeModal },
@@ -1253,6 +1274,13 @@ async function downloadDirDialog() {
           },
     ],
   });
+  const autoBox = $('#ddAutoExport');
+  if (autoBox && window.api.setAutoExport) {
+    autoBox.onchange = async () => {
+      const r = await run('保存设置…', () => window.api.setAutoExport(autoBox.checked));
+      if (r) toast(autoBox.checked ? '已开启：下载完成后自动导出 TXT 到下载目录' : '已关闭自动导出（仍可手动导出）', 'ok');
+    };
+  }
 }
 
 $('#btnDownloadDir').onclick = downloadDirDialog;
@@ -1362,8 +1390,8 @@ $('#btnRestoreShelf').onclick = () => doRestore('shelf');
 $('#btnBackupSources').onclick = () => doBackup('sources');
 $('#btnRestoreSources').onclick = () => doRestore('sources');
 
-/** 下载对话框：章节范围 + 强制重下 */
-function downloadDialog(book) {
+/** 下载对话框：章节范围 + 强制重下 + 完成后自动导出到下载目录 */
+async function downloadDialog(book) {
   const total = book.chapterCount || 0;
   modal({
     title: `下载《${esc(book.name)}》`,
@@ -1379,7 +1407,9 @@ function downloadDialog(book) {
         <input class="input" id="dlTo" type="number" min="1" max="${total}" placeholder="结束章" style="width:110px"/>
         <label class="check"><input type="checkbox" id="dlForce"/> 强制重新下载已存在的章节</label>
       </div>
-      <p class="hint" style="margin-top:10px">默认跳过已下载章节（断点续传）。下载在后台进行，可随时切到「下载」页签看进度。</p>`,
+      <p class="hint" style="margin-top:10px">默认跳过已下载章节（断点续传）。下载在后台进行，可随时切到「下载」页签看进度。</p>
+      <label class="check" style="display:block;margin-top:8px"><input type="checkbox" id="dlAutoExport" checked/> 下载完成后自动导出整本 TXT 到下载目录</label>
+      <p class="card-sub" style="margin-top:4px">下载目录：<span id="dlTargetDir">加载中…</span></p>`,
     buttons: [
       { text: '取消', onClick: closeModal },
       {
@@ -1389,17 +1419,28 @@ function downloadDialog(book) {
           const f = parseInt($('#dlFrom').value, 10);
           const t = parseInt($('#dlTo').value, 10);
           const force = $('#dlForce').checked;
+          const autoExport = !$('#dlAutoExport') || $('#dlAutoExport').checked;
           closeModal();
           // 只入队，立刻返回：进度在「下载」页签里看，书架不再被遮罩锁住
           startDownload(book.id, {
             from: Number.isFinite(f) ? Math.max(0, f - 1) : undefined,
             to: Number.isFinite(t) ? Math.max(0, t - 1) : undefined,
             force,
+            autoExport,
           });
         },
       },
     ],
   });
+  if (window.api.getDownloadDir) {
+    const d = await window.api.getDownloadDir();
+    if (d) {
+      const el = $('#dlTargetDir');
+      if (el) el.textContent = d.dir;
+      const box = $('#dlAutoExport');
+      if (box) box.checked = d.autoExport !== false;
+    }
+  }
 }
 
 /** 导出单本对话框 */

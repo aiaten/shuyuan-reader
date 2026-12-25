@@ -47,7 +47,7 @@ class SettingsStore {
     return path.join(this.dir, 'export');
   }
 
-  /** @returns {{dir:string, defaultDir:string, custom:boolean}} */
+  /** @returns {{dir:string, defaultDir:string, custom:boolean, autoExport:boolean}} */
   downloadDirInfo() {
     const s = this.read();
     const custom = typeof s.downloadDir === 'string' && s.downloadDir.trim() ? path.resolve(s.downloadDir) : '';
@@ -55,7 +55,20 @@ class SettingsStore {
       dir: custom || this.defaultDownloadDir(),
       defaultDir: this.defaultDownloadDir(),
       custom: !!custom,
+      autoExport: s.autoExport !== false,
     };
+  }
+
+  /** 下载任务完成后是否自动导出整本 TXT 到下载目录（默认开启） */
+  autoExportOnDownload() {
+    return this.read().autoExport !== false;
+  }
+
+  setAutoExportOnDownload(enabled) {
+    const s = this.read();
+    s.autoExport = !!enabled;
+    this._write(s);
+    return this.downloadDirInfo();
   }
 
   /** 当前生效的默认下载目录（绝对路径） */

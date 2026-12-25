@@ -163,6 +163,7 @@ const HANDLERS = {
 
   'settings:getDownloadDir': (a) => a.getDownloadDir(),
   'settings:setDownloadDir': (a, dir) => a.setDownloadDir(dir),
+  'settings:setAutoExport': (a, on) => a.setAutoExport(on),
 
   /* 安卓没有系统文件对话框：读文件走界面里的 <input type=file>，
      写文件统一落到 <数据目录>/export（或用户设置的下载目录）。 */

@@ -58,11 +58,13 @@ class App {
      * 这样渲染进程永远不用 await 一个几百章的大任务，书架不再被遮罩锁死。
      * opts.onDownloadEvent 由主进程接上，用来把任务快照推给界面。
      */
+    this._externalDownloadEvent = typeof opts.onDownloadEvent === 'function' ? opts.onDownloadEvent : null;
+    this._autoExportedJobs = new Set();
     this.downloads = new DownloadQueue({
       library: this.library,
       downloader: this.downloader,
       dataDir: this.dataDir,
-      onChange: opts.onDownloadEvent || null,
+      onChange: (snap) => this._onQueueChange(snap),
     });
   }
 
@@ -1224,14 +1226,55 @@ class App {
    * 同一本书已有排队/运行中的任务时，直接返回那一条（不叠加第二条流水线）。
    *
    * @param {string} bookId
-   * @param {object} [opts] { from, to, force }
+   * @param {object} [opts] { from, to, force, autoExport }
    */
   enqueueDownload(bookId, opts = {}) {
     const book = this.library.get(bookId);
     if (!book) throw new Error("书架里没有这本书：" + bookId);
     const src = this.sources.get(book.sourceKey);
     if (!src) throw new Error("书源已不存在：" + book.sourceKey + "（可能已被删除，请重新添加）");
-    return this.downloads.enqueue({ bookId, from: opts.from, to: opts.to, force: opts.force });
+    const autoExport = opts.autoExport !== undefined ? !!opts.autoExport : this.settings.autoExportOnDownload();
+    return this.downloads.enqueue({ bookId, from: opts.from, to: opts.to, force: opts.force, autoExport });
+  }
+
+  /**
+   * 队列快照回调：先把进度推给界面；当「自动导出」的任务完成时，
+   * 把已下载章节合成 TXT 写到当前设置的下载目录（而不是只留在 books/ 缓存里）。
+   */
+  _onQueueChange(ev) {
+    if (this._externalDownloadEvent) {
+      try {
+        this._externalDownloadEvent(ev);
+      } catch (_) {
+        /* 推送失败不影响导出 */
+      }
+    }
+    // DownloadQueue._emit 的信封结构是 { type, job: snapshot, summary }
+    const snap = ev && ev.job ? ev.job : ev;
+    if (!snap || snap.status !== 'done' || !snap.autoExport || snap.exportInfo) return;
+    const key = snap.id + ':' + snap.finishedAt;
+    if (this._autoExportedJobs.has(key)) return;
+    this._autoExportedJobs.add(key);
+    // 异步执行，避免导出时再次 _emit 造成重入
+    setImmediate(() => {
+      let info;
+      try {
+        const r = this.exportBook(snap.bookId, { layout: 'single', encoding: 'utf-8' });
+        const files = (r.files || []).map((f) => f.path);
+        const dir = files.length ? path.dirname(files[0]) : this.settings.downloadDir();
+        info = { dir, files, chapters: r.chapters || 0, error: '' };
+        this._log(`下载完成，已自动导出《${r.name}》到下载目录：${dir}`);
+      } catch (e) {
+        const msg = e && e.message ? e.message : String(e);
+        info = { dir: this.settings.downloadDir(), files: [], chapters: 0, error: msg };
+        this._log(`自动导出失败：${msg}`);
+      }
+      try {
+        this.downloads.setExportInfo(snap.id, info);
+      } catch (_) {
+        /* 任务可能已被清除 */
+      }
+    });
   }
 
   /** 全部下载任务快照 + 概览（界面下载页签每次轮询拿这个） */
@@ -1284,6 +1327,11 @@ class App {
   /** 设置默认下载目录；dir 为空 / null / 'default' 时恢复默认。返回最新 getDownloadDir() */
   setDownloadDir(dir) {
     return this.settings.setDownloadDir(dir);
+  }
+
+  /** 设置下载完成后是否默认自动导出 TXT 到下载目录 */
+  setAutoExport(on) {
+    return this.settings.setAutoExportOnDownload(on);
   }
 
   /**

@@ -114,6 +114,7 @@ contextBridge.exposeInMainWorld('api', {
   /* 设置 */
   getDownloadDir: () => call('settings:getDownloadDir'),
   setDownloadDir: (dir) => call('settings:setDownloadDir', dir),
+  setAutoExport: (on) => call('settings:setAutoExport', on),
 
   /* 备份 / 恢复（书源页、书架页共用）
    * createBackup({scope:'all'|'sources'}) → {filename, counts, text}

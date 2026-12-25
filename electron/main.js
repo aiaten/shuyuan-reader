@@ -282,6 +282,7 @@ function registerIpc() {
   /* 设置（默认下载目录等） */
   handle('settings:getDownloadDir', (a) => a.getDownloadDir());
   handle('settings:setDownloadDir', (a, dir) => a.setDownloadDir(dir));
+  handle('settings:setAutoExport', (a, on) => a.setAutoExport(on));
 
   /* 备份 / 恢复（书源页、书架页共用） */
   handle('backup:create', (a, opts) => a.createBackup(opts || {}));

@@ -265,6 +265,7 @@
     /* 设置 */
     getDownloadDir: function () { return invoke('settings:getDownloadDir', []); },
     setDownloadDir: function (dir) { return invoke('settings:setDownloadDir', [dir]); },
+    setAutoExport: function (on) { return invoke('settings:setAutoExport', [on]); },
 
     /* 系统 */
     pickFiles: pickFiles,
