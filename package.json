@@ -8,7 +8,8 @@
     "start": "node scripts/start.js",
     "cli": "node src/cli.js",
     "test": "node test/run.js",
-    "test:gui": "node test/gui-smoke.js"
+    "test:gui": "node test/gui-smoke.js",
+    "dist:archive": "node tools/archive-version.js"
   },
   "dependencies": {
     "cheerio": "^1.2.0",

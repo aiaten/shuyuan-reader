@@ -118,6 +118,8 @@ node test/run.js --all     # 全部测试
 node tools/build-launcher.js --no-link   # 先编译启动器书源阅读器.exe（改过 Program.cs 才需要）
 node tools/build-dist.js                 # 生成 dist/书源阅读器-<版本>-win64.zip
 node tools/build-dist.js --keep          # 同上，但保留解压后的暂存目录便于本地验证
+npm run dist:archive                     # 打包并归档一份到 D:\书源版本\（同名不同内容自动加时间后缀不覆盖）
+node tools/archive-version.js --dest "D:\其它目录"   # 指定归档目录（或环境变量 SHUYUAN_ARCHIVE_DIR）
 ```
 
 分发包是**免安装**的：里面自带 `runtime\node\node.exe`、展开成扁平 npm 布局的 `node_modules`
